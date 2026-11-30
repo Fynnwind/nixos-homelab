@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Commit gate (fast, no system eval): leak guard, secret scan, formatting, static lint.
+# This repository is public: nothing host- or person-specific may enter it (README "Public by design").
+# Evaluation and VM tests run via `just check` (CLAUDE.md, "Testing").
+set -euo pipefail
+
+top=$(git rev-parse --show-toplevel)
+# shellcheck source=.githooks/leak-guard.sh
+. "$top/.githooks/leak-guard.sh"
+
+git diff --cached --name-only --diff-filter=ACMR | leak_guard_paths
+leak_guard_identity "$(git var GIT_AUTHOR_IDENT | sed -E 's/ [0-9]+ [-+][0-9]+$//')" \
+  "$(git var GIT_COMMITTER_IDENT | sed -E 's/ [0-9]+ [-+][0-9]+$//')"
+git diff --cached --no-color --diff-filter=ACMR -U0 | leak_guard_diff "staged changes"
+if ! command -v gitleaks >/dev/null; then
+  echo "pre-commit: gitleaks not found (nix develop, or install it); refusing" >&2
+  exit 1
+fi
+gitleaks git --pre-commit --staged --no-banner --redact "$top"
+
+# Quality gates need nix; the leak gates above never skip. Without nix (e.g. a Mac without it), the
+# main gate in pre-push still requires `nix flake check` somewhere before main moves.
+if ! command -v nix >/dev/null; then
+  echo "pre-commit: no nix here: fmt and lint skipped (run \`just check\` on a nix machine)" >&2
+  exit 0
+fi
+# New files must be staged for flakes to see them; check the working tree as nix would.
+nix fmt -- --ci
+nix run .#lint

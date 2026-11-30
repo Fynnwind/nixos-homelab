@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Push gate: every pushed commit passes the leak guard (content, messages, identities) and gitleaks;
+# main only moves forward and always passes `nix flake check`. Runs even if a commit skipped
+# pre-commit, because a pushed leak in a public repository cannot be taken back.
+set -euo pipefail
+
+zero=0000000000000000000000000000000000000000
+empty_tree=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+top=$(git rev-parse --show-toplevel)
+# shellcheck source=.githooks/leak-guard.sh
+. "$top/.githooks/leak-guard.sh"
+fail=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [[ -n ${local_ref:-} ]] || continue
+
+  if [[ $remote_ref == refs/heads/main ]]; then
+    if [[ $local_sha == "$zero" ]]; then
+      echo "pre-push: refusing to delete main" >&2
+      fail=1
+      continue
+    fi
+    if [[ $remote_sha != "$zero" ]] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+      echo "pre-push: refusing non-fast-forward update of main" >&2
+      fail=1
+      continue
+    fi
+  fi
+  [[ $local_sha == "$zero" ]] && continue # deleting a branch
+
+  # Commits new to the remote: since its old tip, else since what origin/main has, else all of them.
+  if [[ $remote_sha != "$zero" ]]; then
+    base=$remote_sha
+  else
+    base=$(git merge-base "$local_sha" origin/main 2>/dev/null || true)
+  fi
+  range=${base:+$base..}$local_sha
+  from=${base:-$empty_tree}
+
+  ref_fail=0
+  idents=()
+  while IFS= read -r ident; do idents+=("$ident"); done < <(git log --format='%an <%ae>%n%cn <%ce>' "$range" | sort -u)
+  if [[ ${#idents[@]} -gt 0 ]] && ! leak_guard_identity "${idents[@]}"; then ref_fail=1; fi
+  if ! git log --format=%B "$range" | leak_guard_text "commit messages for $remote_ref"; then ref_fail=1; fi
+  if ! git diff --name-only "$from" "$local_sha" | leak_guard_paths; then ref_fail=1; fi
+  if ! git diff --no-color -U0 "$from" "$local_sha" | leak_guard_diff "changes pushed to $remote_ref"; then ref_fail=1; fi
+  if ! command -v gitleaks >/dev/null; then
+    echo "pre-push: gitleaks not found (nix develop, or install it); refusing" >&2
+    ref_fail=1
+  elif ! gitleaks git --no-banner --redact --log-opts="$range" "$top"; then
+    ref_fail=1
+  fi
+  if [[ $ref_fail -ne 0 ]]; then
+    fail=1
+    continue
+  fi
+
+  # Merge gate: main only receives commits whose full pyramid passes, at exactly the pushed commit.
+  # --no-update-lock-file: never write a re-resolved lock into this checkout.
+  # Without nix (a Mac), HOMELAB_NO_NIX_GATE=1 pushes anyway, with the user's OK only: run
+  # `nix flake check` on a nix machine right after, and fix forward.
+  if [[ $remote_ref == refs/heads/main ]] && ! command -v nix >/dev/null; then
+    if [[ ${HOMELAB_NO_NIX_GATE:-} == 1 ]]; then
+      echo "pre-push: no nix here; main pushed WITHOUT nix flake check (HOMELAB_NO_NIX_GATE=1)" >&2
+      continue
+    fi
+    echo "pre-push: no nix here to gate main; push from a nix machine (or HOMELAB_NO_NIX_GATE=1)" >&2
+    fail=1
+    continue
+  fi
+  if [[ $remote_ref == refs/heads/main ]]; then
+    echo "pre-push: gating main at ${local_sha:0:7} with nix flake check" >&2
+    if ! nix flake check --no-update-lock-file --max-jobs 1 "git+file://$top?rev=$local_sha"; then
+      echo "pre-push: nix flake check failed at ${local_sha:0:7}; main not pushed" >&2
+      fail=1
+    fi
+  fi
+done
+
+exit "$fail"

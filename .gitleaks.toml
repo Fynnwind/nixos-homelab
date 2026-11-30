@@ -1,0 +1,20 @@
+# gitleaks: default rules, plus allowlists for the known false positives of this repository. Keep
+# them narrow (values, not paths), so a real key placed in a test is still found.
+title = "nixos-homelab"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "VM-test fixtures: dummy values that are inline by design (no agenix in VM tests)"
+regexTarget = "secret"
+regexes = [
+  '''vm-test-''',
+  '''^(0123456789abcdef)+$''',
+  '''\{[a-z_]+\}:\{[a-z_]+\}''', # Python f-string placeholders in a test script
+]
+
+[[allowlists]]
+description = "Nix base32 sha256 hashes of pinned downloads (fetchurl outputs), not secrets"
+regexTarget = "secret"
+regexes = ['''^[0-9a-df-np-sv-z]{52}$''']

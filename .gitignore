@@ -1,0 +1,15 @@
+# Build outputs
+result
+result-*
+
+# Host data never lives here (it belongs to the private host flake); the hooks refuse it too.
+/secrets/
+/hosts/
+/homes/
+*.age
+
+# Local tooling state
+.direnv/
+.pre-commit-config.yaml
+.claude/worktrees/
+.claude/settings.local.json
