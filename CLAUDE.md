@@ -128,6 +128,8 @@ seconds where a VM test takes minutes.
 | commit | leak guard, gitleaks, fmt, lint (L1) | `.githooks/pre-commit` |
 | push branch | leak guard + gitleaks over the pushed commits | `.githooks/pre-push` |
 | push `main` (asks) | the same, then `nix flake check` at the pushed commit (L1–L3) | `.githooks/pre-push` |
+| server (every push/PR) | leak guard (denylist from the `LEAK_DENYLIST` secret), gitleaks, `nix flake check` with VM tests | `.github/workflows/check.yml` |
+| `main` on GitHub | both CI jobs required on the commit; no force push, no deletion | repository ruleset `main` |
 | host | the host flake's own check: its hosts and homes build, eval suites against its hosts, `just same` | host flake |
 
 ## Commit policy
@@ -151,6 +153,9 @@ Conventional Commits: `<type>(<scope>): <imperative summary, ≤ 72 chars>`.
 
 - `origin` = public GitHub repository. `main` only moves forward (fast-forward), always passes
   `nix flake check`, and is what host flakes lock to.
+- **How `main` moves:** push the branch, wait for CI (`leaks`, `nix flake check`) to pass on it, then
+  `git push origin <branch>:main` (fast-forward) or merge a pull request. The ruleset refuses any
+  commit CI has not passed, and any force push or deletion. Hooks are feedback; the ruleset is the gate.
 - Multi-step work goes on `wip/<topic>` (or a session branch) and lands on `main` with
   `git merge --no-ff`. Pushed `main` is never rewritten; mistakes are corrected with `revert`.
 - `flake.lock` updates get their own `chore(flake): update <input>` commit; host flakes follow these

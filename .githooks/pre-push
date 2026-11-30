@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Push gate: every pushed commit passes the leak guard (content, messages, identities) and gitleaks;
-# main only moves forward and always passes `nix flake check`. Runs even if a commit skipped
-# pre-commit, because a pushed leak in a public repository cannot be taken back.
+# main only moves forward and passes `nix flake check`. Runs even if a commit skipped pre-commit:
+# a pushed branch is public at once, so this hook is the last line before a leak, not CI.
 set -euo pipefail
 
 zero=0000000000000000000000000000000000000000
@@ -57,15 +57,10 @@ while read -r local_ref local_sha remote_ref remote_sha; do
 
   # Merge gate: main only receives commits whose full pyramid passes, at exactly the pushed commit.
   # --no-update-lock-file: never write a re-resolved lock into this checkout.
-  # Without nix (a Mac), HOMELAB_NO_NIX_GATE=1 pushes anyway, with the user's OK only: run
-  # `nix flake check` on a nix machine right after, and fix forward.
+  # Without nix here (e.g. a Mac), the server is the gate: the `main` ruleset accepts a commit only
+  # once CI (leaks + nix flake check) passed on it, so push a branch first, then fast-forward main.
   if [[ $remote_ref == refs/heads/main ]] && ! command -v nix >/dev/null; then
-    if [[ ${HOMELAB_NO_NIX_GATE:-} == 1 ]]; then
-      echo "pre-push: no nix here; main pushed WITHOUT nix flake check (HOMELAB_NO_NIX_GATE=1)" >&2
-      continue
-    fi
-    echo "pre-push: no nix here to gate main; push from a nix machine (or HOMELAB_NO_NIX_GATE=1)" >&2
-    fail=1
+    echo "pre-push: no nix here; GitHub's ruleset requires CI to have passed on ${local_sha:0:7}" >&2
     continue
   fi
   if [[ $remote_ref == refs/heads/main ]]; then

@@ -41,13 +41,14 @@ leak_guard_diff() {
   { grep -E '^\+' || true; } | leak_guard_text "$1"
 }
 
-# $@: identities as "Name <mail>"; each must be a GitHub no-reply address and pass the denylist.
+# $@: identities as "Name <mail>"; each must be a GitHub no-reply address (or GitHub's web-flow
+# committer, for merges made on github.com) and pass the denylist.
 leak_guard_identity() {
   local ident email
   for ident in "$@"; do
     email=${ident#*<}
     email=${email%%>*}
-    if [[ $email != *@users.noreply.github.com ]]; then
+    if [[ $email != *@users.noreply.github.com && $email != noreply@github.com ]]; then
       echo "leak-guard: identity <$email> is not a GitHub no-reply address; set it for this repo:" >&2
       echo "  git config user.email '<id>+<user>@users.noreply.github.com'" >&2
       return 1

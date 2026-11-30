@@ -65,8 +65,8 @@ let
       find . -name '*.nix' ! -name 'hardware-configuration.nix' ! -path './.git/*' ! -path './.claude/*' -print0 \
         | xargs -0 deadnix --fail || status=1
 
-      echo "== shellcheck: shell scripts and git hooks"
-      find scripts .githooks -type f -print0 2>/dev/null \
+      echo "== shellcheck: shell scripts, git hooks and CI scripts"
+      { find scripts .githooks -type f -print0; find .github -type f -name '*.sh' -print0; } 2>/dev/null \
         | xargs -0 --no-run-if-empty shellcheck || status=1
 
       if [ "$status" -eq 0 ]; then echo "lint: ok"; else echo "lint: FAILED"; fi

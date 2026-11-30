@@ -83,3 +83,16 @@ git hooks enforce that (`git config core.hooksPath .githooks`; `nix develop` set
   refuse to run, so set it up on every machine that commits here;
 - refuse commit identities that are not a GitHub no-reply address;
 - run gitleaks on staged changes and on every pushed commit.
+
+Hooks run on the client and can be skipped, so GitHub enforces the same on the server:
+
+- **CI** (`.github/workflows/check.yml`) runs on every push and pull request: the leak guard with the
+  denylist from an encrypted Actions secret (its public log shows counts and file names, never a
+  match), gitleaks over the full history, then `nix flake check` including the VM tests.
+- **A ruleset on `main`** requires both CI jobs, forbids force pushes and deletion. `main` therefore
+  moves only to commits CI has already passed: push a branch, wait for green, then
+  `git push origin <branch>:main` (a fast-forward) or merge a pull request.
+- **Secret scanning with push protection** rejects known token formats before they land.
+
+A pushed branch is public at once: CI detects a leak, it cannot prevent one. That is why the local
+pre-push hook stays the first line.
